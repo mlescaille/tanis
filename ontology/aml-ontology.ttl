@@ -1,0 +1,107 @@
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix aml:  <urn:tanis:ontology:aml#> .
+
+<urn:tanis:ontology:aml> a owl:Ontology ;
+  rdfs:label "Tanis Cross-Region Fraud & AML Ontology" ;
+  owl:versionInfo "1.0.0" ;
+  rdfs:comment "Formal vocabulary for cell-isolated regional ledgers and Bloom-routed cross-region fraud ring detection." .
+
+# --- Core Classes ---
+
+aml:Account a owl:Class ;
+  rdfs:label "Financial Account" ;
+  rdfs:comment "Jurisdiction-owned financial account. Bloom-indexed." .
+
+aml:Person a owl:Class ;
+  rdfs:label "Natural Person (Hashed Identity)" ;
+  rdfs:comment "Cross-cell bridge entity representing a beneficial owner or account holder. Bloom-indexed." .
+
+aml:ShellCompany a owl:Class ;
+  rdfs:label "Shell Company / Legal Entity" ;
+  rdfs:comment "Cross-cell bridge entity representing a corporate entity or offshore vehicle. Bloom-indexed." .
+
+aml:Device a owl:Class ;
+  rdfs:label "Device Fingerprint" ;
+  rdfs:comment "Cross-cell bridge entity representing a shared hardware/browser fingerprint. Bloom-indexed." .
+
+aml:ExternalRef a owl:Class ;
+  rdfs:label "External Account Reference" ;
+  rdfs:comment "Canonical hashed IBAN / wallet / SWIFT reference linking transfers across regional cells. Bloom-indexed." .
+
+aml:Transfer a owl:Class ;
+  rdfs:label "Monetary Transfer" ;
+  rdfs:comment "Originating-cell transaction record. Not Bloom-indexed to keep per-cell filters compact." .
+
+aml:Alert a owl:Class ;
+  rdfs:label "Compliance / Risk Alert" ;
+  rdfs:comment "Regional sanction, velocity, or SAR risk alert attached to an entity." .
+
+# --- Object Properties ---
+
+aml:ownedBy a owl:ObjectProperty ;
+  rdfs:domain aml:Account ;
+  rdfs:label "ownedBy" ;
+  rdfs:comment "Links an Account to its owning Person or ShellCompany." .
+
+aml:controlledBy a owl:ObjectProperty ;
+  rdfs:domain aml:ShellCompany ;
+  rdfs:range aml:Person ;
+  rdfs:label "controlledBy" ;
+  rdfs:comment "Links a ShellCompany to its controlling Person or parent ShellCompany (multi-hop UBO)." .
+
+aml:usedDevice a owl:ObjectProperty ;
+  rdfs:domain aml:Account ;
+  rdfs:range aml:Device ;
+  rdfs:label "usedDevice" ;
+  rdfs:comment "Links an Account to a Device fingerprint observed during login or transfer." .
+
+aml:hasExternalRef a owl:ObjectProperty ;
+  rdfs:domain aml:Account ;
+  rdfs:range aml:ExternalRef ;
+  rdfs:label "hasExternalRef" ;
+  rdfs:comment "Links a local Account to its canonical cross-border IBAN/wallet reference." .
+
+aml:fromAccount a owl:ObjectProperty ;
+  rdfs:domain aml:Transfer ;
+  rdfs:label "fromAccount" .
+
+aml:toAccount a owl:ObjectProperty ;
+  rdfs:domain aml:Transfer ;
+  rdfs:label "toAccount" .
+
+aml:flaggedBy a owl:ObjectProperty ;
+  rdfs:range aml:Alert ;
+  rdfs:label "flaggedBy" .
+
+# --- Datatype Properties ---
+
+aml:amountUsd a owl:DatatypeProperty ;
+  rdfs:domain aml:Transfer ;
+  rdfs:range xsd:decimal ;
+  rdfs:label "amountUsd" .
+
+aml:timestamp a owl:DatatypeProperty ;
+  rdfs:domain aml:Transfer ;
+  rdfs:range xsd:dateTime ;
+  rdfs:label "timestamp" .
+
+aml:jurisdiction a owl:DatatypeProperty ;
+  rdfs:range xsd:string ;
+  rdfs:label "jurisdiction" .
+
+aml:label a owl:DatatypeProperty ;
+  rdfs:range xsd:string ;
+  rdfs:label "label" .
+
+aml:severity a owl:DatatypeProperty ;
+  rdfs:domain aml:Alert ;
+  rdfs:range xsd:string ;
+  rdfs:label "severity" .
+
+aml:reason a owl:DatatypeProperty ;
+  rdfs:domain aml:Alert ;
+  rdfs:range xsd:string ;
+  rdfs:label "reason" .

@@ -1,0 +1,9 @@
+[project]
+name = "tanis-kg-sim"
+version = "0.1.0"
+description = "Synthetic multi-region AML fraud ring generator, pyoxigraph SPARQL oracle, seeder, and Bloom-filter benchmark harness for Tanis"
+requires-python = ">=3.11"
+dependencies = [
+  "pyoxigraph>=0.4.0",
+  "httpx>=0.28.0",
+]
