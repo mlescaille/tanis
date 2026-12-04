@@ -8,3 +8,5 @@ __pycache__/
 .env
 .env.local
 tools/kg-sim/data/
+tools/demo-video/out/
+.DS_Store
