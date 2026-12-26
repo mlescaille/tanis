@@ -8,6 +8,7 @@ export interface Env {
   BLOOM_PEPPER: string;
   ONTOLOGY_VERSION: string;
   GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
 }
 
 export type CellStatus = "HEALTHY" | "DEGRADED" | "QUARANTINED" | "EVACUATING";
@@ -151,6 +152,8 @@ export interface Citation {
 
 export interface CopilotResponse {
   provider: "gemini" | "deterministic";
+  model?: string;
+  fallbackReason?: string;
   plan: {
     seeds: string[];
     maxHops: 1 | 2;
