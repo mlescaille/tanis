@@ -52,13 +52,15 @@ export function CopilotPanel({
               className="pill"
               title={
                 response.provider === "gemini"
-                  ? "Using live Gemini 2.5 Flash synthesis locked to returned RDF quads."
-                  : "Zero-API-key deterministic graph analyzer running locally on verified quads. Set GEMINI_API_KEY in .dev.vars to switch to Gemini."
+                  ? `Using live ${response.model ?? "Gemini"} synthesis locked to returned RDF quads.`
+                  : `Deterministic graph analyzer running on verified quads${response.fallbackReason && response.fallbackReason !== "no_api_key" ? ` (fallback: ${response.fallbackReason})` : ". Set GEMINI_API_KEY to enable live Gemini synthesis."}`
               }
             >
               {response.provider === "gemini"
-                ? "Gemini 2.5 Flash (Grounded)"
-                : "Grounded Rule Engine (No API Key)"}
+                ? `${response.model ?? "Gemini"} (Grounded)`
+                : response.fallbackReason && response.fallbackReason !== "no_api_key"
+                  ? `Rule Engine Fallback (${response.fallbackReason})`
+                  : "Grounded Rule Engine (No API Key)"}
             </span>
             <span className={`badge risk-${response.riskLevel.toLowerCase()}`}>
               RISK: {response.riskLevel}
@@ -113,11 +115,12 @@ export function CopilotPanel({
       >
         <input
           type="text"
+          maxLength={1000}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Ask about a device, shell company, IBAN, or fraud ring..."
         />
-        <button type="submit" className="btn-primary" disabled={loading}>
+        <button type="submit" className="btn-primary" disabled={loading || !question.trim()}>
           <Send size={14} /> {loading ? "Tracing..." : "Investigate"}
         </button>
       </form>

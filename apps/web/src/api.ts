@@ -97,6 +97,8 @@ export interface Citation {
 
 export interface CopilotResponse {
   provider: "gemini" | "deterministic";
+  model?: string;
+  fallbackReason?: string;
   plan: {
     seeds: string[];
     maxHops: 1 | 2;
@@ -132,15 +134,29 @@ export interface ProtocolEvent {
 }
 
 const API_BASE = "";
+const REQUEST_TIMEOUT_MS = 15_000;
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s while contacting the Edge API.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const text = await res.text();
   let data: unknown = null;
   if (text) {
@@ -221,7 +237,15 @@ export const api = {
       }),
     });
     const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : {} };
+    let body: Record<string, unknown> = {};
+    if (text) {
+      try {
+        body = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        body = { raw: text };
+      }
+    }
+    return { status: res.status, body };
   },
 
   queryFederated: (payload: {

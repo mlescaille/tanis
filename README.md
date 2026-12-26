@@ -1,30 +1,38 @@
 # Tanis
 
-**Catch cross-border fraud rings without pooling customer data.**
+**A cell-based federated AML knowledge graph that traces cross-border fraud rings across isolated regional vaults without pooling customer data into a central warehouse.**
 
-**Live Deployment:** https://tanis.thebes-labs.workers.dev
+- **Live Demo (no setup):** https://tanis.thebes-labs.workers.dev
+- **Write-up:** https://www.mlescaille.com/writing/tanis/
+- **Full Systems Design & ADRs:** [docs/architecture.md](docs/architecture.md)
+
+![Tanis workbench showing 2-hop Bloom-routed traversal and cross-cell provenance subgraph](docs/screenshot.png)
 
 *Named after the ancient Egyptian royal capital famous for its intact sealed vaults.*
 
-**Tanis** is a cell-based, federated Anti-Money Laundering (AML) knowledge graph built on **Cloudflare Workers + SQLite Durable Objects**, **Counting Bloom Filter edge routing**, **RDF/N-Quads ontology enforcement**, an **In-Browser Oxigraph WASM SPARQL 1.1 console**, and a **Python + `pyoxigraph`** ground-truth oracle and benchmark suite.
+---
+
+## Try It in Two Minutes
+
+1. Open the live deployment at https://tanis.thebes-labs.workers.dev/#/workbench.
+2. Click **Trace Shared-Device Mule Ring** (or any of the 3 cross-border fraud ring presets).
+3. Watch Bloom-filter routing prune 9 of 12 regional vaults (`eu-west`, `uk-lon`, `us-east` queried) and render the cross-cell provenance graph with per-vault citations.
+4. Open the **Chaos & Evacuation** tab to quarantine a jurisdiction (`partial: true` visibility) or trigger a zero-loss `gen1 -> gen2` cell evacuation with SHA-256 verification.
+5. Open the **SPARQL Console** tab to run real SPARQL 1.1 queries directly over the returned N-Quads in browser Oxigraph WASM (`< 1 ms`, zero server round-trips).
 
 ---
 
-## Why Tanis Exists
+## What It Does
 
-Traditional AML graph platforms force a choice between two flawed architectures:
-- **Centralized AML Warehouses (Kafka ETL -> Neo4j / TigerGraph):** Pool every country's PII into one central breach target, trigger data-residency friction, and turn regional outages or partner offboarding into multi-month problems.
-- **Naive Regional Search:** Keeps data in-region, but broadcasts every alert to every country so tail latency collapses to the slowest region.
+Traditional AML graph platforms force an awkward choice: centralized warehouses (Kafka ETL into Neo4j or TigerGraph) pool every country's PII into a single breach target, while naive regional search broadcasts every alert to every country and pays worst-region tail latency.
 
-**Tanis keeps every jurisdiction's records inside its own isolated SQLite Durable Object**, routes cross-border 1-hop and 2-hop traces at the edge using compact ~6 KB anonymized Bloom filters, isolates regional outages with explicit `partial: true` visibility, and grounds every AI case brief in exact `(vault, subject, predicate, object)` citations.
-
-See [docs/architecture.md](docs/architecture.md) for the full systems design, SQLite schema, Bloom filter math, consistency model, and evacuation protocol.
+Tanis keeps every jurisdiction's records inside its own isolated **Cloudflare SQLite Durable Object** (`RegionCellDO`), routes 1-hop and 2-hop cross-border traces at the edge using compact ~6 KB privacy-preserving **Counting Bloom Filters**, isolates regional outages with explicit `partial: true` visibility, and validates every write against an **RDF/OWL AML ontology** (`HTTP 422` on jurisdiction mismatch, self-transfer, or invalid amount). An optional **AI Investigator Copilot** (Gemini Flash with automatic deterministic fallback) turns natural-language questions into Zod-validated canonical IRI query plans and grounds every claim in returned `(vault, subject, predicate, object)` quads.
 
 ---
 
 ## Verified Production Benchmarks (Cloudflare Edge)
 
-Run via `tools/kg-sim/benchmark.py --api https://tanis.thebes-labs.workers.dev` against 12 live Cloudflare SQLite Durable Objects (4,633 N-Quads, 39 randomized 1-hop and 2-hop queries executed in both Bloom and Naive modes):
+Measured via `tools/kg-sim/benchmark.py --api https://tanis.thebes-labs.workers.dev` across 12 live Cloudflare SQLite Durable Objects (4,633 N-Quads, 39 randomized 1-hop and 2-hop queries in both Bloom and Naive modes):
 
 | Metric | Bloom-Routed (`fast` KV) | Naive 12-Cell Fan-Out |
 | :--- | ---: | ---: |
@@ -38,36 +46,38 @@ Run via `tools/kg-sim/benchmark.py --api https://tanis.thebes-labs.workers.dev` 
 
 ---
 
-## Key Capabilities
+## Design Tradeoffs & What I Would Change at Scale
 
-- **12 Isolated Regional Vaults (`RegionCellDO`):** Single-threaded SQLite RDF quad stores (`SPO`/`POS`/`OSP` indexes) with write-time ontology invariant enforcement (`HTTP 422` on jurisdiction mismatch, self-transfer, or invalid amount).
-- **Counting Bloom Filter Edge Routing:** Privacy-preserving `SHA-256(pepper || iri)` Kirsch-Mitzenmacher double hashing (`m = 48,000`, `k = 7`, ~6 KB per vault) with `entity_refs` ref-counting for safe batch retractions and debounced DO Alarm compaction to Cloudflare KV (`Fast KV` vs. `Strict DirectoryDO` consistency toggle).
-- **Interactive Chaos & Live Evacuation Workbench:** Per-vault latency injection, quarantine, poison-write testing, persistent Protocol & Chaos Event Log, and live zero-loss evacuation across Durable Object generations.
-- **In-Browser Oxigraph WASM SPARQL 1.1 Console:** Lazy-loaded Rust/WASM Oxigraph (`oxigraph@0.5.13`) inside the browser tab executing real `GRAPH ?g` multi-vault joins and `SUM()` aggregations locally with zero server round-trips.
-- **Grounded AI Case Brief:** Converts natural-language questions into Zod-validated query plans and produces provenance-cited SAR briefs via **Gemini 2.5 Flash** (with a built-in zero-API-key deterministic rule engine fallback).
+- **Plain RDF quads in per-cell SQLite over RDF 1.2 reification or a central graph DB:** Storing canonical `(s, p, o, g)` quads with `SPO`/`POS`/`OSP` indexes inside each regional Durable Object gives strict single-threaded serializability, zero cross-region PII pooling, and sub-millisecond local lookups. Batch provenance lives in the named graph IRI (`urn:tanis:cell:<region>:batch:<id>`) so retractions drop a batch cleanly without reification overhead.
+- **4-bit Counting Bloom Filter with SQLite `entity_refs` over plain Bloom filters:** Standard Bloom filters cannot handle retractions, and naive counting filters overflow on hub entities. Tracking exact `ref_count` per entity in SQLite means the 4-bit filter only mutates on `0 -> 1` and `1 -> 0` transitions, preserving the zero-false-negative invariant.
+- **Debounced KV manifest (`fast`) with an explicit `strict` toggle over synchronous global DO routing:** All 12 cells flush compacted 6 KB bitsets via debounced Durable Object Alarms (`1100 ms` coalescing window) into one ~72 KB Cloudflare KV manifest, avoiding a single global-DO bottleneck and KV's 1 write/sec per-key limit. Investigators can switch to `consistency: "strict"` to read directly from `DirectoryDO` when linearizable filter visibility is required.
+- **Guarded AI copilot with deterministic fallback:** The Gemini planner enforces an 8-second `AbortController` timeout, `x-goog-api-key` header auth, and strict `urn:tanis:...` canonical IRI validation. If the model times out, returns malformed JSON, hallucinates non-IRI seeds, or omits unavailable cells during a partial outage, the edge API falls back to the deterministic engine and preserves the `partial: true` warning.
+- **What I would change at scale:** Past ~100 jurisdictions or millions of entities per region, I would shard cells by `(jurisdiction, shard_id)`, replace the single consolidated KV manifest with per-region manifests or hierarchical prefix routing to stay well below KV write quotas, rotate keyed Bloom peppers per epoch with signed manifest digests, and stream immutable cell snapshots to cold object storage for regulatory audit retention.
 
 ---
 
-## Repository Structure
+## Repository Layout
 
 ```text
 tanis/
 ├── apps/
-│   ├── edge-api/          # Cloudflare Worker + DirectoryDO + RegionCellDO + Bloom router
-│   └── web/               # React + Vite + TypeScript UI (Swiss Institutional Light + Oxigraph WASM)
+│   ├── edge-api/          # Cloudflare Worker, DirectoryDO, RegionCellDO, Bloom router, Copilot
+│   └── web/               # React + Vite + TypeScript UI + lazy-loaded Oxigraph WASM SPARQL
 ├── ontology/
-│   └── aml-ontology.ttl   # Canonical RDF/OWL AML ontology shared across TS & Python
+│   └── aml-ontology.ttl   # Canonical RDF/OWL AML ontology shared across TS and Python
 ├── tools/
-│   └── kg-sim/            # Python + pyoxigraph generator, SPARQL 1.1 oracle, seeder & benchmarks
+│   ├── kg-sim/            # Python + pyoxigraph generator, SPARQL 1.1 oracle, seeder, benchmarks
+│   └── demo-video/        # Remotion architecture showcase video source
 └── docs/
-    └── architecture.md    # Systems design, Bloom math, consistency & evacuation ADRs
+    ├── architecture.md    # Systems design, Bloom math, consistency and evacuation ADRs
+    └── screenshot.png     # Live workbench screenshot
 ```
 
 ---
 
 ## Local Quickstart
 
-### 1. Install Dependencies & Run Unit Tests
+### 1. Install Dependencies, Test, and Typecheck
 ```bash
 npm install
 npm run test:api
@@ -82,9 +92,9 @@ npm run dev:api
 # Terminal 2: React + Vite dashboard on :5173
 npm run dev:web
 ```
-Open `http://localhost:5173`, click **Re-seed Demo** (or run the full Python seeder below), and run any of the 3 live scenarios.
+Open `http://localhost:5173`, click **Re-seed Demo**, and run any of the 3 live scenarios.
 
-*(Optional: add `GEMINI_API_KEY=...` in `apps/edge-api/.dev.vars` to enable live Gemini 2.5 Flash synthesis.)*
+*(Optional: set `GEMINI_API_KEY` and `GEMINI_MODEL` in `apps/edge-api/.dev.vars` to enable live Gemini Flash synthesis; default is `gemini-3.6-flash`.)*
 
 ### 3. Run Python + `pyoxigraph` Oracle, Seeder & Benchmarks
 ```bash
@@ -105,19 +115,10 @@ python benchmark.py       # Benchmark Bloom-Routed vs. Naive 12-cell fan-out
 `apps/edge-api/wrangler.jsonc` uses **Cloudflare Workers Static Assets** (`run_worker_first: ["/api/*"]`) to deploy both the React/Oxigraph WASM frontend (`apps/web/dist`) and the Durable Objects + KV backend from a single Worker URL.
 
 ```bash
-# 1. Authenticate with Cloudflare (one time)
 npx --workspace @tanis/edge-api wrangler login
-
-# 2. Build frontend + verify packaging
 npm run deploy:dry-run
-
-# 3. Deploy live (Wrangler 4 auto-provisions the ROUTING_KV namespace & SQLite DO migrations)
 npm run deploy
-
-# 4. Seed the live deployment with all 12 regional vaults + 3 fraud rings
 curl -X POST https://<your-worker-url>/api/demo/seed
-# Or stream the full 4,635-quad Python dataset:
-# python tools/kg-sim/seed.py --api https://<your-worker-url>
 ```
 
-*(Optional: set `GEMINI_API_KEY` on your deployed Worker with `npx --workspace @tanis/edge-api wrangler secret put GEMINI_API_KEY`.)*
+*(Optional: set `GEMINI_API_KEY` with `npx --workspace @tanis/edge-api wrangler secret put GEMINI_API_KEY`.)*

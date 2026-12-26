@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { base64ToBytes, DEFAULT_BLOOM_K, DEFAULT_BLOOM_M, hashEntity, testBitset } from "./bloom";
-import { planInvestigation, synthesizeBrief } from "./copilot";
+import { planInvestigation, resolveGeminiModel, synthesizeBrief } from "./copilot";
 import { buildQuickDemoDataset } from "./demo-seed";
 import { DirectoryDO, ROUTING_MANIFEST_KV_KEY } from "./directory-do";
 import { parseNQuads } from "./ontology";
@@ -33,6 +33,29 @@ function json(data: unknown, status = 200): Response {
       ...CORS_HEADERS,
     },
   });
+}
+
+async function readJsonBody(
+  request: Request
+): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
+  let raw: string;
+  try {
+    raw = await request.text();
+  } catch {
+    return { ok: false, response: json({ error: "Failed to read request body" }, 400) };
+  }
+  if (!raw.trim()) {
+    return { ok: false, response: json({ error: "Request body is required" }, 400) };
+  }
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return { ok: false, response: json({ error: "Request body must be a JSON object" }, 400) };
+    }
+    return { ok: true, value };
+  } catch {
+    return { ok: false, response: json({ error: "Malformed JSON request body" }, 400) };
+  }
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
@@ -249,12 +272,18 @@ async function executeFederatedQuery(
 }
 
 const QueryBodySchema = z.object({
-  seeds: z.array(z.string().min(1)).min(1),
+  seeds: z.array(z.string().trim().min(1).max(256)).min(1).max(20),
   maxHops: z.union([z.literal(1), z.literal(2)]).optional(),
   consistency: z.enum(["fast", "strict"]).optional(),
   mode: z.enum(["bloom", "naive"]).optional(),
   timeoutMs: z.number().int().min(100).max(15000).optional(),
-  allowedPredicates: z.array(z.string()).optional(),
+  allowedPredicates: z.array(z.string().min(1)).max(32).optional(),
+});
+
+const CopilotBodySchema = z.object({
+  question: z.string().trim().min(1, "Field 'question' is required.").max(1000, "Question must be 1000 characters or fewer."),
+  consistency: z.enum(["fast", "strict"]).optional(),
+  mode: z.enum(["bloom", "naive"]).optional(),
 });
 
 const ChaosBodySchema = z.object({
@@ -294,6 +323,7 @@ export default {
           service: "tanis-edge-api",
           ontologyVersion: env.ONTOLOGY_VERSION || "1.0.0",
           geminiEnabled: Boolean(env.GEMINI_API_KEY),
+          geminiModel: resolveGeminiModel(env),
           timestamp: Date.now(),
         });
       }
@@ -341,11 +371,22 @@ export default {
         if (contentType.includes("application/n-quads") || contentType.includes("text/plain")) {
           batchId = url.searchParams.get("batchId") ?? `nq-${crypto.randomUUID().slice(0, 8)}`;
           const raw = await request.text();
+          if (!raw.trim()) {
+            return json({ error: "Empty N-Quads payload" }, 400);
+          }
           quads = parseNQuads(raw, `urn:tanis:cell:${logicalId}:batch:${batchId}`);
+          if (quads.length === 0) {
+            return json({ error: "No valid N-Quads lines found in payload" }, 400);
+          }
         } else {
-          const parsed = IngestJsonSchema.safeParse(await request.json());
+          const bodyRes = await readJsonBody(request);
+          if (!bodyRes.ok) return bodyRes.response;
+          const parsed = IngestJsonSchema.safeParse(bodyRes.value);
           if (!parsed.success) {
             return json({ error: "Invalid ingest payload", details: parsed.error.flatten() }, 400);
+          }
+          if (parsed.data.quads.length === 0) {
+            return json({ error: "Ingest payload must contain at least one quad" }, 400);
           }
           batchId = parsed.data.batchId;
           quads = parsed.data.quads;
@@ -372,7 +413,12 @@ export default {
       const retractMatch = /^\/api\/cells\/([a-z0-9-]+)\/batches\/([^/]+)$/.exec(path);
       if (request.method === "DELETE" && retractMatch) {
         const logicalId = retractMatch[1]!;
-        const batchId = decodeURIComponent(retractMatch[2]!);
+        let batchId: string;
+        try {
+          batchId = decodeURIComponent(retractMatch[2]!);
+        } catch {
+          return json({ error: "Invalid batchId encoding" }, 400);
+        }
         const dirStub = env.DIRECTORY_DO.getByName("global-directory");
         const entry = await dirStub.getCell(logicalId);
         if (!entry) return json({ error: `Unknown cell: ${logicalId}` }, 404);
@@ -389,7 +435,9 @@ export default {
       const chaosMatch = /^\/api\/cells\/([a-z0-9-]+)\/chaos$/.exec(path);
       if (request.method === "POST" && chaosMatch) {
         const logicalId = chaosMatch[1]!;
-        const parsed = ChaosBodySchema.safeParse(await request.json());
+        const bodyRes = await readJsonBody(request);
+        if (!bodyRes.ok) return bodyRes.response;
+        const parsed = ChaosBodySchema.safeParse(bodyRes.value);
         if (!parsed.success) {
           return json({ error: "Invalid chaos config", details: parsed.error.flatten() }, 400);
         }
@@ -491,7 +539,9 @@ export default {
 
       // POST /api/query — Federated Bloom-routed or Naive fan-out query
       if (request.method === "POST" && path === "/api/query") {
-        const parsed = QueryBodySchema.safeParse(await request.json());
+        const bodyRes = await readJsonBody(request);
+        if (!bodyRes.ok) return bodyRes.response;
+        const parsed = QueryBodySchema.safeParse(bodyRes.value);
         if (!parsed.success) {
           return json({ error: "Invalid query payload", details: parsed.error.flatten() }, 400);
         }
@@ -501,22 +551,21 @@ export default {
 
       // POST /api/copilot/investigate — AI Investigator Copilot
       if (request.method === "POST" && path === "/api/copilot/investigate") {
-        const body = (await request.json()) as {
-          question?: string;
-          consistency?: "fast" | "strict";
-          mode?: "bloom" | "naive";
-        };
-        const question = (body.question ?? "").trim();
-        if (!question) {
-          return json({ error: "Field 'question' is required." }, 400);
+        const bodyRes = await readJsonBody(request);
+        if (!bodyRes.ok) return bodyRes.response;
+        const parsed = CopilotBodySchema.safeParse(bodyRes.value);
+        if (!parsed.success) {
+          const msg = parsed.error.issues[0]?.message ?? "Invalid copilot payload";
+          return json({ error: msg, details: parsed.error.flatten() }, 400);
         }
 
+        const { question, consistency, mode } = parsed.data;
         const { plan } = await planInvestigation(question, env);
         const queryResult = await executeFederatedQuery(env, {
           seeds: plan.seeds,
           maxHops: plan.maxHops,
-          consistency: body.consistency ?? "fast",
-          mode: body.mode ?? "bloom",
+          consistency: consistency ?? "fast",
+          mode: mode ?? "bloom",
         });
 
         const brief = await synthesizeBrief(question, plan, queryResult, env);
