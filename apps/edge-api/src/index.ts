@@ -561,12 +561,33 @@ export default {
 
         const { question, consistency, mode } = parsed.data;
         const { plan } = await planInvestigation(question, env);
-        const queryResult = await executeFederatedQuery(env, {
-          seeds: plan.seeds,
-          maxHops: plan.maxHops,
-          consistency: consistency ?? "fast",
-          mode: mode ?? "bloom",
-        });
+        const queryResult: FederatedQueryResponse =
+          plan.seeds.length === 0
+            ? {
+                seeds: [],
+                quads: [],
+                telemetry: {
+                  mode: mode ?? "bloom",
+                  consistency: consistency ?? "fast",
+                  manifestSource: consistency === "strict" ? "directory-do" : "kv",
+                  hopsExecuted: 0,
+                  cellsTotal: 12,
+                  cellsMatchedByBloom: 0,
+                  cellsPruned: 12,
+                  cellsQueried: 0,
+                  cellsUnavailable: [],
+                  falsePositives: 0,
+                  partial: false,
+                  hopTraces: [],
+                  latencyMs: { manifest: 0, bloomProbe: 0, scatterGather: 0, total: 0 },
+                },
+              }
+            : await executeFederatedQuery(env, {
+                seeds: plan.seeds,
+                maxHops: plan.maxHops,
+                consistency: consistency ?? "fast",
+                mode: mode ?? "bloom",
+              });
 
         const brief = await synthesizeBrief(question, plan, queryResult, env);
         return json(brief);

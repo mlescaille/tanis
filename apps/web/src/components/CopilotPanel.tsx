@@ -53,18 +53,28 @@ export function CopilotPanel({
               title={
                 response.provider === "gemini"
                   ? `Using live ${response.model ?? "Gemini"} synthesis locked to returned RDF quads.`
-                  : `Deterministic graph analyzer running on verified quads${response.fallbackReason && response.fallbackReason !== "no_api_key" ? ` (fallback: ${response.fallbackReason})` : ". Set GEMINI_API_KEY to enable live Gemini synthesis."}`
+                  : response.fallbackReason &&
+                      response.fallbackReason !== "no_api_key" &&
+                      response.fallbackReason !== "unmatched_query"
+                    ? `Deterministic graph engine fallback (${response.fallbackReason}).`
+                    : "Deterministic graph engine running over verified RDF quads with zero external LLM calls."
               }
             >
               {response.provider === "gemini"
                 ? `${response.model ?? "Gemini"} (Grounded)`
-                : response.fallbackReason && response.fallbackReason !== "no_api_key"
-                  ? `Rule Engine Fallback (${response.fallbackReason})`
-                  : "Grounded Rule Engine (No API Key)"}
+                : response.fallbackReason &&
+                    response.fallbackReason !== "no_api_key" &&
+                    response.fallbackReason !== "unmatched_query"
+                  ? `Deterministic Fallback (${response.fallbackReason})`
+                  : "Deterministic Graph Engine"}
             </span>
-            <span className={`badge risk-${response.riskLevel.toLowerCase()}`}>
-              RISK: {response.riskLevel}
-            </span>
+            {response.plan.seeds.length === 0 ? (
+              <span className="pill">No Match</span>
+            ) : (
+              <span className={`badge risk-${response.riskLevel.toLowerCase()}`}>
+                RISK: {response.riskLevel}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -130,7 +140,8 @@ export function CopilotPanel({
           <div className="plan-bar">
             <strong>Validated Query Plan:</strong>{" "}
             <code>
-              seeds=[{response.plan.seeds.join(", ")}], maxHops={response.plan.maxHops}
+              seeds=[{response.plan.seeds.length > 0 ? response.plan.seeds.join(", ") : "none"}], maxHops=
+              {response.plan.maxHops}
             </code>
           </div>
 

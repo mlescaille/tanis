@@ -6,6 +6,7 @@ interface Props {
   quads: Quad[];
   seeds: string[];
   highlightedNodeId?: string | null;
+  queried?: boolean;
 }
 
 interface GraphNode {
@@ -100,7 +101,7 @@ function cellFromGraph(g: string): string {
   return parts[3] ?? "unknown";
 }
 
-export function RingGraphView({ quads, seeds, highlightedNodeId }: Props) {
+export function RingGraphView({ quads, seeds, highlightedNodeId, queried }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showRawNQuads, setShowRawNQuads] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -151,8 +152,8 @@ export function RingGraphView({ quads, seeds, highlightedNodeId }: Props) {
     }
 
     const all = Array.from(nodeMap.values());
-    const cx = 360;
-    const cy = 200;
+    const cx = 380;
+    const cy = 198;
     const seedNodes = all.filter((n) => seedSet.has(n.id));
     const otherNodes = all.filter((n) => !seedSet.has(n.id));
 
@@ -172,10 +173,12 @@ export function RingGraphView({ quads, seeds, highlightedNodeId }: Props) {
       });
     });
 
+    // Offset even-count rings by half a step so no spoke runs straight vertically through the center label
+    const angleOffset = otherNodes.length % 2 === 0 ? Math.PI / Math.max(2, otherNodes.length) : 0;
     otherNodes.forEach((n, idx) => {
-      const angle = (idx / Math.max(1, otherNodes.length)) * Math.PI * 2 - Math.PI / 2;
-      const rx = 262;
-      const ry = 148;
+      const angle = (idx / Math.max(1, otherNodes.length)) * Math.PI * 2 - Math.PI / 2 + angleOffset;
+      const rx = 276;
+      const ry = 132;
       positioned.push({
         id: n.id,
         displayLabel: friendlyNodeLabel(n.id, n.kind, n.literals),
@@ -197,6 +200,23 @@ export function RingGraphView({ quads, seeds, highlightedNodeId }: Props) {
   const rawNQuads = useMemo(() => serializeQuadsToNQuads(quads), [quads]);
 
   if (quads.length === 0) {
+    if (queried) {
+      return (
+        <div className="panel empty-state">
+          {seeds.length === 0 ? (
+            <>
+              No canonical entity IRI or known fraud ring matched your query. Try one of the presets
+              or enter an entity ID such as <code>urn:tanis:device:fp_mule_8842</code>.
+            </>
+          ) : (
+            <>
+              No records matched <code>{seeds.join(", ")}</code> across the 12 regional vaults (all
+              vaults pruned by Bloom filter).
+            </>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="panel empty-state">
         Pick one of the 3 fraud rings above or launch a Guided Scenario to visualize the
@@ -233,97 +253,121 @@ export function RingGraphView({ quads, seeds, highlightedNodeId }: Props) {
       </div>
 
       <div className="graph-wrap">
-        <svg viewBox="0 0 720 410" className="ring-svg">
-          <defs>
-            <marker
-              id="arrow"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
-            </marker>
-          </defs>
-
-          {edges.map((e, i) => {
-            const a = byId.get(e.from);
-            const b = byId.get(e.to);
-            if (!a || !b) return null;
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const dist = Math.hypot(dx, dy) || 1;
-            const rStart = seedSet.has(a.id) ? 20 : 15;
-            const rEnd = seedSet.has(b.id) ? 22 : 17;
-            const x1 = a.x + (dx / dist) * rStart;
-            const y1 = a.y + (dy / dist) * rStart;
-            const x2 = b.x - (dx / dist) * rEnd;
-            const y2 = b.y - (dy / dist) * rEnd;
-
-            const isChord = !seedSet.has(a.id) && !seedSet.has(b.id);
-            const mx = (x1 + x2) / 2;
-            const my = (y1 + y2) / 2;
-            const nx = -dy / dist;
-            const ny = dx / dist;
-            const bend = isChord ? 38 : 0;
-            const cx = mx + nx * bend;
-            const cy = my + ny * bend;
-            // Place chord labels off-center (t=0.32) so horizontal chords never overlap vertical spokes
-            const t = isChord ? 0.32 : 0.62;
-            const lx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
-            const ly = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
-
-            return (
-              <g key={`${e.from}-${e.to}-${e.label}-${i}`}>
-                <path
-                  d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
-                  fill="none"
-                  stroke="#94a3b8"
-                  strokeWidth="1.5"
-                  markerEnd="url(#arrow)"
-                />
-                <text
-                  x={lx}
-                  y={ly - 4}
-                  textAnchor="middle"
-                  className="edge-label"
-                  style={{ paintOrder: "stroke", stroke: "#f8f9fa", strokeWidth: 4 }}
-                >
-                  {e.label}
-                </text>
-              </g>
-            );
-          })}
-
-          {nodes.map((n) => {
-            const isSeed = seedSet.has(n.id);
-            const isSel = activeSelection === n.id;
-            return (
-              <g
-                key={n.id}
-                transform={`translate(${n.x}, ${n.y})`}
-                onClick={() => setSelectedId(n.id)}
-                style={{ cursor: "pointer" }}
+        <div className="graph-scroll-wrap">
+          <svg viewBox="0 0 760 396" className="ring-svg">
+            <defs>
+              <marker
+                id="arrow"
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
               >
-                <circle
-                  r={isSeed ? 18 : 13}
-                  fill={NODE_COLORS[n.kind]}
-                  fillOpacity={isSel ? 0.24 : 0.12}
-                  stroke={isSel ? "#0f172a" : NODE_COLORS[n.kind]}
-                  strokeWidth={isSeed || isSel ? 2.4 : 1.8}
-                />
-                <text y={27} textAnchor="middle" className="node-label">
-                  {n.displayLabel}
-                </text>
-                <text y={39} textAnchor="middle" className="node-cell-tag">
-                  [{n.cells.join(", ")}]
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            {edges.map((e, i) => {
+              const a = byId.get(e.from);
+              const b = byId.get(e.to);
+              if (!a || !b) return null;
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const dist = Math.hypot(dx, dy) || 1;
+              const rStart = seedSet.has(a.id) ? 20 : 15;
+              const rEnd = seedSet.has(b.id) ? 22 : 17;
+              const x1 = a.x + (dx / dist) * rStart;
+              const y1 = a.y + (dy / dist) * rStart;
+              const x2 = b.x - (dx / dist) * rEnd;
+              const y2 = b.y - (dy / dist) * rEnd;
+
+              const isChord = !seedSet.has(a.id) && !seedSet.has(b.id);
+              const mx = (x1 + x2) / 2;
+              const my = (y1 + y2) / 2;
+              let nx = -dy / dist;
+              let ny = dx / dist;
+              // Curve chords gently away from center (380, 198) so they never cross the seed label
+              if (isChord) {
+                const toCenterX = 380 - mx;
+                const toCenterY = 198 - my;
+                if (nx * toCenterX + ny * toCenterY > 0) {
+                  nx = -nx;
+                  ny = -ny;
+                }
+              }
+              const bend = isChord ? 34 : 0;
+              const cx = mx + nx * bend;
+              const cy = my + ny * bend;
+              // Keep spoke labels nearer the outer node (t=0.38 if outer->seed, 0.62 if seed->outer)
+              const t = isChord ? 0.38 : seedSet.has(a.id) ? 0.64 : 0.36;
+              const lx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2 + (isChord ? nx * 10 : 0);
+              const ly = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2 + (isChord ? ny * 10 : -7);
+
+              return (
+                <g key={`${e.from}-${e.to}-${e.label}-${i}`}>
+                  <path
+                    d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
+                    fill="none"
+                    stroke="#94a3b8"
+                    strokeWidth="1.5"
+                    markerEnd="url(#arrow)"
+                  />
+                  <text
+                    x={lx}
+                    y={ly}
+                    textAnchor="middle"
+                    className="edge-label"
+                    style={{ paintOrder: "stroke", stroke: "#f8f9fa", strokeWidth: 5, strokeLinejoin: "round" }}
+                  >
+                    {e.label}
+                  </text>
+                </g>
+              );
+            })}
+
+            {nodes.map((n) => {
+              const isSeed = seedSet.has(n.id);
+              const isSel = activeSelection === n.id;
+              const labelAbove = !isSeed && n.y < 180;
+              const titleY = labelAbove ? -31 : isSeed ? 31 : 27;
+              const cellY = labelAbove ? -19 : isSeed ? 43 : 39;
+              return (
+                <g
+                  key={n.id}
+                  transform={`translate(${n.x}, ${n.y})`}
+                  onClick={() => setSelectedId(n.id)}
+                  style={{ cursor: "pointer" }}
+                >
+                  <circle
+                    r={isSeed ? 18 : 13}
+                    fill={NODE_COLORS[n.kind]}
+                    fillOpacity={isSel ? 0.24 : 0.12}
+                    stroke={isSel ? "#0f172a" : NODE_COLORS[n.kind]}
+                    strokeWidth={isSeed || isSel ? 2.4 : 1.8}
+                  />
+                  <text
+                    y={titleY}
+                    textAnchor="middle"
+                    className="node-label"
+                    style={{ paintOrder: "stroke", stroke: "#f8f9fa", strokeWidth: 4, strokeLinejoin: "round" }}
+                  >
+                    {n.displayLabel}
+                  </text>
+                  <text
+                    y={cellY}
+                    textAnchor="middle"
+                    className="node-cell-tag"
+                    style={{ paintOrder: "stroke", stroke: "#f8f9fa", strokeWidth: 4, strokeLinejoin: "round" }}
+                  >
+                    [{n.cells.join(", ")}]
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
 
         {selected && (
           <div className="node-inspector">

@@ -54,19 +54,21 @@ export function CellGrid({
                   {cell.label} · <code>{cell.physicalName}</code>
                 </div>
               </div>
-              <span className={STATUS_BADGE[cell.status] ?? "badge"}>{cell.status}</span>
+              {cell.status !== "HEALTHY" && (
+                <span className={STATUS_BADGE[cell.status] ?? "badge"}>{cell.status}</span>
+              )}
             </div>
 
             <div className="cell-metrics">
               <div title="RDF facts (subject, predicate, object, graph) persisted in this vault's SQLite Durable Object.">
                 <span className="metric-label">
-                  Graph Facts (Quads) <HelpCircle size={10} className="help-icon" />
+                  Facts (Quads) <HelpCircle size={10} className="help-icon" />
                 </span>
                 <span className="metric-val">{cell.quadCount}</span>
               </div>
               <div title="Unique hashed bridge entities (Device, Person, ShellCompany, ExternalRef, Account) tracked in this vault's 4-bit Counting Bloom Filter.">
                 <span className="metric-label">
-                  Indexed Entities <HelpCircle size={10} className="help-icon" />
+                  Entities <HelpCircle size={10} className="help-icon" />
                 </span>
                 <span className="metric-val">{cell.entityCount}</span>
               </div>
@@ -78,7 +80,7 @@ export function CellGrid({
               </div>
               <div title="Percentage of the 48,000 Bloom filter bits set to 1, and theoretical false-positive rate (1 - e^(-kn/m))^k.">
                 <span className="metric-label">
-                  Filter Fill / Est. FPR <HelpCircle size={10} className="help-icon" />
+                  Fill / Est. FPR <HelpCircle size={10} className="help-icon" />
                 </span>
                 <span className="metric-val">
                   {fillPct}% / {fprPct}%

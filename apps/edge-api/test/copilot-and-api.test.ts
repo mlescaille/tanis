@@ -292,4 +292,32 @@ describe("Tanis AI Copilot resilience & hallucination guards", () => {
     expect(brief.findings[0]).toContain("eu-west");
     expect(brief.citations.length).toBe(3);
   });
+
+  it("returns an explicit LOW-risk no-match brief on gibberish instead of fabricating a CRITICAL alert", async () => {
+    const plan = deterministicPlan("asdfghjkl qwerty 99999 banana");
+    expect(plan.seeds).toEqual([]);
+
+    const env = makeFakeEnv();
+    const resp = await worker.fetch(
+      new Request("https://tanis.test/api/copilot/investigate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: "asdfghjkl qwerty 99999 banana" }),
+      }),
+      env
+    );
+    expect(resp.status).toBe(200);
+    const brief = (await resp.json()) as {
+      riskLevel: string;
+      summary: string;
+      citations: unknown[];
+      plan: { seeds: string[] };
+      queryResult: { quads: unknown[] };
+    };
+    expect(brief.riskLevel).toBe("LOW");
+    expect(brief.plan.seeds).toEqual([]);
+    expect(brief.citations).toEqual([]);
+    expect(brief.queryResult.quads).toEqual([]);
+    expect(brief.summary).toContain("No canonical entity IRI");
+  });
 });
