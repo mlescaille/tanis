@@ -125,14 +125,22 @@ export function deterministicPlan(question: string): QueryPlan {
 
   const lower = question.toLowerCase();
   if (seeds.size === 0) {
-    if (lower.includes("device") || lower.includes("mule")) {
+    if (lower.includes("device") || lower.includes("mule") || lower.includes("fp_mule_8842")) {
       seeds.add("urn:tanis:device:fp_mule_8842");
-    } else if (lower.includes("smurf") || lower.includes("layer") || lower.includes("iban")) {
+    } else if (
+      lower.includes("smurf") ||
+      lower.includes("layer") ||
+      lower.includes("iban") ||
+      lower.includes("structur")
+    ) {
       seeds.add("urn:tanis:ext:iban_layer_9910");
-    } else if (lower.includes("shell") || lower.includes("sanction") || lower.includes("ubo")) {
+    } else if (
+      lower.includes("shell") ||
+      lower.includes("sanction") ||
+      lower.includes("ubo") ||
+      lower.includes("beneficial owner")
+    ) {
       seeds.add("urn:tanis:org:lei_shell_omega");
-    } else {
-      seeds.add("urn:tanis:device:fp_mule_8842");
     }
   }
 
@@ -241,7 +249,11 @@ function deterministicSynthesize(
   }
 
   const findings: string[] = [];
-  if (quads.length === 0) {
+  if (plan.seeds.length === 0) {
+    findings.push(
+      "Include a canonical entity ID (for example device:fp_mule_8842, ext:iban_layer_9910, or org:lei_shell_omega) or ask about a mule ring, smurfing/layering, or sanctioned shell UBO."
+    );
+  } else if (quads.length === 0) {
     findings.push(
       `No graph facts matched seeds [${plan.seeds.join(", ")}] across ${queryResult.telemetry.cellsTotal} regional cells.`
     );
@@ -277,9 +289,11 @@ function deterministicSynthesize(
   }
 
   const summary =
-    quads.length === 0
-      ? `Bloom-routed traversal pruned ${queryResult.telemetry.cellsPruned}/${queryResult.telemetry.cellsTotal} cells and found no linked records for ${plan.seeds.join(", ")}.`
-      : `Investigated ${plan.seeds.join(", ")} across ${queryResult.telemetry.hopsExecuted} hop(s). Bloom routing pruned ${queryResult.telemetry.cellsPruned} of ${queryResult.telemetry.cellsTotal} regional cells and surfaced ${quads.length} verified quads across ${cellsTouched.size} jurisdiction(s)${queryResult.telemetry.partial ? " (PARTIAL: unavailable cells flagged)" : ""}.`;
+    plan.seeds.length === 0
+      ? "No canonical entity IRI or known AML scenario matched that question. Nothing was queried across the 12 regional vaults."
+      : quads.length === 0
+        ? `Bloom-routed traversal pruned ${queryResult.telemetry.cellsPruned}/${queryResult.telemetry.cellsTotal} cells and found no linked records for ${plan.seeds.join(", ")}.`
+        : `Investigated ${plan.seeds.join(", ")} across ${queryResult.telemetry.hopsExecuted} hop(s). Bloom routing pruned ${queryResult.telemetry.cellsPruned} of ${queryResult.telemetry.cellsTotal} regional cells and surfaced ${quads.length} verified quads across ${cellsTouched.size} jurisdiction(s)${queryResult.telemetry.partial ? " (PARTIAL: unavailable cells flagged)" : ""}.`;
 
   return {
     summary,
@@ -297,10 +311,10 @@ export async function synthesizeBrief(
   options?: CopilotOptions
 ): Promise<CopilotResponse> {
   const deterministic = deterministicSynthesize(plan, queryResult);
-  if (!env.GEMINI_API_KEY) {
+  if (!env.GEMINI_API_KEY || plan.seeds.length === 0) {
     return {
       provider: "deterministic",
-      fallbackReason: "no_api_key",
+      fallbackReason: !env.GEMINI_API_KEY ? "no_api_key" : "unmatched_query",
       plan,
       ...deterministic,
       queryResult,

@@ -13,6 +13,7 @@ import {
 export type GuidedScenarioId = "mule-bloom" | "eu-outage" | "evacuate-poison";
 
 interface Props {
+  cellsLoaded: boolean;
   healthyCount: number;
   totalCells: number;
   totalQuads: number;
@@ -55,6 +56,7 @@ const MARKET_ROWS = [
 ];
 
 export function LandingPage({
+  cellsLoaded,
   healthyCount,
   totalCells,
   totalQuads,
@@ -90,9 +92,15 @@ export function LandingPage({
 
         <div className="pulse-strip">
           <div className="pulse-item">
-            <span className="pulse-dot" />
+            <span className={`pulse-dot ${cellsLoaded ? "" : "pulse-dot-loading"}`} />
             <span>
-              <strong>{healthyCount}/{totalCells || 12}</strong> Sovereign Vaults Online
+              {cellsLoaded ? (
+                <>
+                  <strong>{healthyCount}/{totalCells || 12}</strong> Sovereign Vaults Online
+                </>
+              ) : (
+                <>Connecting to <strong>12</strong> Regional Vaults...</>
+              )}
             </span>
           </div>
           <div className="pulse-item">
@@ -110,7 +118,13 @@ export function LandingPage({
           <div className="pulse-item">
             <Database size={13} />
             <span>
-              <strong>{totalQuads.toLocaleString()}</strong> Verified Ledger Links
+              {cellsLoaded ? (
+                <>
+                  <strong>{totalQuads.toLocaleString()}</strong> Verified Ledger Links
+                </>
+              ) : (
+                <>Loading verified ledger links...</>
+              )}
             </span>
           </div>
         </div>

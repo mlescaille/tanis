@@ -158,14 +158,19 @@ export function SparqlConsole({ quads, loadingAllRings, onLoadAllRings }: Props)
             </div>
           </div>
           <div className="pill-row">
-            <span className={`badge ${wasmStatus === "ready" ? "badge-ok" : wasmStatus === "error" ? "badge-danger" : "badge-info"}`}>
-              <Cpu size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
-              {wasmStatus === "ready"
-                ? `Oxigraph WASM Ready (${storeSize} quads · loaded in ${loadMs}ms)`
-                : wasmStatus === "loading"
-                  ? "Booting Oxigraph WASM..."
-                  : "WASM Init Error"}
-            </span>
+            {wasmStatus === "error" ? (
+              <span className="badge badge-danger">
+                <Cpu size={11} style={{ verticalAlign: "-1px", marginRight: 4 }} />
+                WASM Init Error
+              </span>
+            ) : (
+              <span className="mono-status">
+                <Cpu size={12} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+                {wasmStatus === "ready"
+                  ? `Oxigraph WASM · ${storeSize} quads · ${loadMs}ms`
+                  : "Booting Oxigraph WASM..."}
+              </span>
+            )}
             <button
               className="btn-primary"
               disabled={loadingAllRings}
@@ -191,7 +196,7 @@ export function SparqlConsole({ quads, loadingAllRings, onLoadAllRings }: Props)
           </div>
         )}
 
-        <div className="preset-cards">
+        <div className="preset-cards preset-cards-2x2">
           {PRESET_QUERIES.map((p) => (
             <button
               key={p.id}

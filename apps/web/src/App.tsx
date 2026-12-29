@@ -76,7 +76,9 @@ export function App() {
   const [seedInput, setSeedInput] = useState(RING_PRESETS[0]!.seed);
 
   const [loadingCells, setLoadingCells] = useState(false);
+  const [hasLoadedCells, setHasLoadedCells] = useState(false);
   const [busyCell, setBusyCell] = useState<string | null>(null);
+  const [seedError, setSeedError] = useState<string | null>(null);
   const [queryLoading, setQueryLoading] = useState(false);
   const [compareLoading, setCompareLoading] = useState(false);
   const [copilotLoading, setCopilotLoading] = useState(false);
@@ -122,29 +124,34 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const refreshCells = useCallback(async () => {
-    setLoadingCells(true);
-    try {
-      const data = await api.getCells(consistency);
-      setCells(data.cells);
-      setManifestVersion(data.manifestVersion);
-      setManifestSource(data.manifestSource);
-      return data.cells;
-    } catch (err) {
-      pushEvent(
-        "error",
-        "Failed to load regional vaults",
-        err instanceof Error ? err.message : String(err)
-      );
-      return [];
-    } finally {
-      setLoadingCells(false);
-    }
-  }, [consistency, pushEvent]);
+  const refreshCells = useCallback(
+    async (overrideConsistency?: "fast" | "strict") => {
+      setLoadingCells(true);
+      try {
+        const modeToUse = overrideConsistency ?? consistency;
+        const data = await api.getCells(modeToUse);
+        setCells(data.cells);
+        setManifestVersion(data.manifestVersion);
+        setManifestSource(data.manifestSource);
+        setHasLoadedCells(true);
+        return data.cells;
+      } catch (err) {
+        pushEvent(
+          "error",
+          "Failed to load regional vaults",
+          err instanceof Error ? err.message : String(err)
+        );
+        return [];
+      } finally {
+        setLoadingCells(false);
+      }
+    },
+    [consistency, pushEvent]
+  );
 
   useEffect(() => {
-    refreshCells();
-  }, [refreshCells]);
+    refreshCells(activeTab === "chaos" ? "strict" : undefined);
+  }, [refreshCells, activeTab]);
 
   const ensureSeeded = async (): Promise<void> => {
     const currentTotal = cells.reduce((s, c) => s + c.quadCount, 0);
@@ -155,7 +162,7 @@ export function App() {
       "Auto-seeded 12 Regional Vaults",
       `Loaded ${res.totalQuadsInserted} RDF quads across ${res.cellsSeeded} regional Durable Objects + 3 fraud rings.`
     );
-    await refreshCells();
+    await refreshCells("strict");
   };
 
   const handleSeedDemo = async () => {
@@ -167,7 +174,7 @@ export function App() {
         "Seeded 12 Regional Vaults",
         `Inserted ${res.totalQuadsInserted} quads across ${res.cellsSeeded} cells and flushed Bloom bitsets to KV.`
       );
-      await refreshCells();
+      await refreshCells("strict");
     } catch (err) {
       pushEvent("error", "Seed failed", err instanceof Error ? err.message : String(err));
     } finally {
@@ -187,7 +194,7 @@ export function App() {
           ? `Writes now fail fast (HTTP 503); federated reads skip ${cell.logicalId} and report partial: true.`
           : `Vault ${cell.logicalId} restored to HEALTHY and rejoined federated routing.`
       );
-      await refreshCells();
+      await refreshCells("strict");
     } catch (err) {
       pushEvent("error", "Quarantine toggle failed", err instanceof Error ? err.message : String(err));
     } finally {
@@ -211,7 +218,7 @@ export function App() {
           ? "Exceeds the 1500ms scatter-gather timeout. Queries touching this vault will degrade gracefully to partial results."
           : `Simulated DO delay updated to ${next}ms.`
       );
-      await refreshCells();
+      await refreshCells("strict");
     } catch (err) {
       pushEvent("error", "Latency update failed", err instanceof Error ? err.message : String(err));
     } finally {
@@ -255,7 +262,7 @@ export function App() {
           `4. Atomic DirectoryDO pointer swap -> generation ${res.generation}, status=HEALTHY`,
         ]
       );
-      await refreshCells();
+      await refreshCells("strict");
     } catch (err) {
       pushEvent("error", "Cell evacuation failed", err instanceof Error ? err.message : String(err));
     } finally {
@@ -266,16 +273,23 @@ export function App() {
   const runFederatedQuery = async (
     overrideSeed?: string,
     overrideMode?: "bloom" | "naive",
-    overrideHops?: 1 | 2
+    overrideHops?: 1 | 2,
+    overrideConsistency?: "fast" | "strict"
   ) => {
     const seed = (overrideSeed ?? seedInput).trim();
-    if (!seed) return null;
+    if (!seed) {
+      setSeedError(
+        "Enter a canonical entity IRI (for example urn:tanis:device:fp_mule_8842) or pick one of the presets above."
+      );
+      return null;
+    }
+    setSeedError(null);
     setQueryLoading(true);
     try {
       const res = await api.queryFederated({
         seeds: [seed],
         maxHops: overrideHops ?? maxHops,
-        consistency,
+        consistency: overrideConsistency ?? consistency,
         mode: overrideMode ?? mode,
       });
       setQueryResult(res);
@@ -289,14 +303,24 @@ export function App() {
     }
   };
 
-  const handleCompareBloomVsNaive = async (overrideSeed?: string) => {
+  const handleCompareBloomVsNaive = async (
+    overrideSeed?: string,
+    overrideConsistency?: "fast" | "strict"
+  ) => {
     const seed = (overrideSeed ?? seedInput).trim();
-    if (!seed) return;
+    if (!seed) {
+      setSeedError(
+        "Enter a canonical entity IRI (for example urn:tanis:device:fp_mule_8842) or pick one of the presets above."
+      );
+      return;
+    }
+    setSeedError(null);
     setCompareLoading(true);
     try {
+      const modeConsistency = overrideConsistency ?? consistency;
       const [bloomRes, naiveRes] = await Promise.all([
-        api.queryFederated({ seeds: [seed], maxHops, consistency, mode: "bloom" }),
-        api.queryFederated({ seeds: [seed], maxHops, consistency, mode: "naive" }),
+        api.queryFederated({ seeds: [seed], maxHops, consistency: modeConsistency, mode: "bloom" }),
+        api.queryFederated({ seeds: [seed], maxHops, consistency: modeConsistency, mode: "naive" }),
       ]);
       setComparison({ bloom: bloomRes, naive: naiveRes });
       setQueryResult(bloomRes);
@@ -377,8 +401,8 @@ export function App() {
       setMode("bloom");
       // Ensure eu-west is healthy so the full 3-vault ring lights up cleanly
       await api.setChaos("eu-west", { status: "HEALTHY", latencyMs: 0 });
-      await refreshCells();
-      await handleCompareBloomVsNaive(RING_PRESETS[0]!.seed);
+      await refreshCells("strict");
+      await handleCompareBloomVsNaive(RING_PRESETS[0]!.seed, "strict");
       setScenarioBanner(
         "Scenario 1 Complete: Traced the Shared-Device Mule Ring across US, UK, and EU in 2 hops and compared Bloom Routing vs. Naive 12-Cell Fan-Out with 100% identical quad recall."
       );
@@ -389,8 +413,8 @@ export function App() {
       setMaxHops(2);
       setMode("bloom");
       await api.setChaos("eu-west", { status: "QUARANTINED" });
-      await refreshCells();
-      await runFederatedQuery(RING_PRESETS[0]!.seed, "bloom", 2);
+      await refreshCells("strict");
+      await runFederatedQuery(RING_PRESETS[0]!.seed, "bloom", 2, "strict");
       pushEvent(
         "warn",
         "Scenario 2: Quarantined eu-west & Traced Ring 1",
@@ -401,7 +425,7 @@ export function App() {
       );
     } else if (scenario === "evacuate-poison") {
       setActiveTab("chaos");
-      const currentCells = await refreshCells();
+      const currentCells = await refreshCells("strict");
       const usCell = currentCells.find((c) => c.logicalId === "us-east");
       const euCell = currentCells.find((c) => c.logicalId === "eu-west");
       if (usCell) await handlePoisonWrite(usCell);
@@ -441,27 +465,27 @@ export function App() {
           >
             <Sliders size={14} /> Live Workbench
           </button>
+          <button
+            className={page === "architecture" ? "nav-active" : ""}
+            onClick={() => navigate("architecture")}
+            title="View technical architecture, Bloom filter math, and distributed systems trade-offs"
+          >
+            <Cpu size={14} /> Architecture
+          </button>
         </div>
 
         <div className="topbar-controls">
           <button
-            className={`arch-top-link ${page === "architecture" ? "arch-top-link-active" : ""}`}
-            onClick={() => navigate("architecture")}
-            title="View technical architecture, Bloom filter math, and distributed systems trade-offs"
-          >
-            <Cpu size={13} /> Architecture
-          </button>
-          <button
-            className={totalQuads === 0 ? "btn-primary" : "btn-ghost"}
+            className={hasLoadedCells && totalQuads === 0 ? "btn-primary" : "btn-ghost"}
             onClick={handleSeedDemo}
             disabled={loadingCells}
             title="Populate all 12 regional Durable Object cells with synthetic clean traffic + 3 cross-border fraud rings"
           >
-            <Database size={14} /> {totalQuads === 0 ? "Seed 12 Vaults" : "Re-seed Demo"}
+            <Database size={14} /> {hasLoadedCells && totalQuads === 0 ? "Seed 12 Vaults" : "Re-seed Demo"}
           </button>
           <button
             className="btn-ghost"
-            onClick={() => refreshCells()}
+            onClick={() => refreshCells(activeTab === "chaos" ? "strict" : undefined)}
             disabled={loadingCells}
             title="Refresh live cell stats from Edge API"
           >
@@ -472,6 +496,7 @@ export function App() {
 
       {page === "overview" ? (
         <LandingPage
+          cellsLoaded={hasLoadedCells}
           healthyCount={healthyCount}
           totalCells={cells.length}
           totalQuads={totalQuads}
@@ -550,15 +575,17 @@ export function App() {
 
           <main className="main-content">
             {activeTab === "explorer" && (
-              <div className="stack">
-                <CellRoutingMap
-                  cells={cells}
-                  telemetry={queryResult?.telemetry ?? null}
-                  busyCell={busyCell}
-                  onToggleQuarantine={handleToggleQuarantine}
-                />
+              <div className="stack explorer-stack">
+                <div className="explorer-routing-map">
+                  <CellRoutingMap
+                    cells={cells}
+                    telemetry={queryResult?.telemetry ?? null}
+                    busyCell={busyCell}
+                    onToggleQuarantine={handleToggleQuarantine}
+                  />
+                </div>
 
-                <div className="panel">
+                <div className="panel explorer-controls">
                   <div className="panel-header">
                     <div>
                       <h3>Trace a Cross-Border Fraud Ring</h3>
@@ -612,6 +639,7 @@ export function App() {
                         className={`preset-card ${seedInput === p.seed ? "preset-card-active" : ""}`}
                         onClick={() => {
                           setSeedInput(p.seed);
+                          setSeedError(null);
                           setComparison(null);
                           runFederatedQuery(p.seed);
                         }}
@@ -636,7 +664,10 @@ export function App() {
                     <input
                       type="text"
                       value={seedInput}
-                      onChange={(e) => setSeedInput(e.target.value)}
+                      onChange={(e) => {
+                        setSeedInput(e.target.value);
+                        if (seedError) setSeedError(null);
+                      }}
                       placeholder="Canonical entity IRI (e.g. urn:tanis:device:fp_mule_8842)"
                     />
                     <select
@@ -659,21 +690,32 @@ export function App() {
                       <Scale size={14} /> {compareLoading ? "Comparing..." : "Compare Bloom vs. Naive"}
                     </button>
                   </form>
+                  {seedError && (
+                    <div className="alert-banner" style={{ marginTop: 10, marginBottom: 0 }}>
+                      {seedError}
+                    </div>
+                  )}
                 </div>
 
                 {comparison && (
-                  <BloomComparisonCard
-                    bloom={comparison.bloom}
-                    naive={comparison.naive}
-                    onDismiss={() => setComparison(null)}
-                  />
+                  <div className="explorer-results">
+                    <BloomComparisonCard
+                      bloom={comparison.bloom}
+                      naive={comparison.naive}
+                      onDismiss={() => setComparison(null)}
+                    />
+                  </div>
                 )}
 
                 {queryResult && (
-                  <>
+                  <div className="stack explorer-results">
                     <BloomTelemetry telemetry={queryResult.telemetry} />
-                    <RingGraphView quads={queryResult.quads} seeds={queryResult.seeds} />
-                  </>
+                    <RingGraphView
+                      quads={queryResult.quads}
+                      seeds={queryResult.seeds}
+                      queried
+                    />
+                  </div>
                 )}
               </div>
             )}
@@ -706,6 +748,7 @@ export function App() {
                       quads={copilotResult.queryResult.quads}
                       seeds={copilotResult.queryResult.seeds}
                       highlightedNodeId={highlightedNode}
+                      queried
                     />
                     <BloomTelemetry telemetry={copilotResult.queryResult.telemetry} />
                   </div>
